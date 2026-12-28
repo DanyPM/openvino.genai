@@ -12,13 +12,22 @@ namespace ov::genai {
 template<class... Ts> struct overloaded : Ts... {using Ts::operator()...;};
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
+namespace {
+void validate_request_config(const GenerationConfig& config) {
+    OPENVINO_ASSERT(config.is_prompt_lookup(), "`max_ngram_size` && `num_assistant_tokens` should be specified for `prompt lookup decoding`");
+    OPENVINO_ASSERT(config.num_lookup_tokens == 0,
+                    "Prompt lookup decoding copies num_assistant_tokens tokens; num_lookup_tokens must be 0, got ",
+                    config.num_lookup_tokens);
+}
+}  // namespace
+
 GenerationHandle
 ContinuousBatchingPipeline::PromptLookupImpl::add_request(uint64_t request_id,
                                                           const ov::Tensor& input_ids,
                                                           const ov::genai::GenerationConfig& sampling_params,
                                                           std::optional<ov::Tensor> prompt_ids,
                                                           std::optional<std::unordered_map<std::string, ov::Tensor>> lm_extra_inputs) {
-    OPENVINO_ASSERT(sampling_params.is_prompt_lookup(), "`max_ngram_size` && `num_assistant_tokens` should be specified for `prompt lookup decoding`");
+    validate_request_config(sampling_params);
     return m_pipeline->add_request(request_id,
                                    input_ids,
                                    sampling_params,
@@ -30,7 +39,7 @@ GenerationHandle
 ContinuousBatchingPipeline::PromptLookupImpl::add_request(uint64_t request_id,
                                                           const std::string& prompt,
                                                           const ov::genai::GenerationConfig& sampling_params) {
-    OPENVINO_ASSERT(sampling_params.is_prompt_lookup(), "`max_ngram_size` && `num_assistant_tokens` should be specified for `prompt lookup decoding`");
+    validate_request_config(sampling_params);
     return m_pipeline->add_request(request_id, prompt, sampling_params);
 }
 
@@ -131,7 +140,7 @@ ContinuousBatchingPipeline::PromptLookupImpl::generate(const std::vector<ov::Ten
     try {
         for (size_t request_id = 0; request_id < input_ids.size(); ++request_id) {
             OPENVINO_ASSERT(1 == input_ids[request_id].get_shape().at(0), "Use multiple tensors to pass a batch.");   
-            OPENVINO_ASSERT(sampling_params[request_id].is_prompt_lookup(), "`max_ngram_size` && `num_assistant_tokens` should be specified for `prompt lookup decoding`"); 
+            validate_request_config(sampling_params[request_id]);
 
             bool has_valid_pid = prompt_ids.has_value() && request_id < prompt_ids->size();
             bool has_valid_lm_extra_inputs = lm_extra_inputs_list.has_value() && request_id < lm_extra_inputs_list->size();

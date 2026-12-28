@@ -486,6 +486,15 @@ def test_qwen38_flash_next_mtp_cb_add_request(qwen38_flash_next_mtp_cb_pipe: ov_
     assert len(outputs[0].generated_ids) == generation_config.max_new_tokens
 
 
+def test_gemma4_mtp_num_lookup_tokens_rejected(gemma4_mtp_pipeline, gemma4_mtp_model_input):
+    _, prompt = gemma4_mtp_model_input
+    config = ov_genai.GenerationConfig(
+        max_new_tokens=5, num_assistant_tokens=3, max_ngram_size=3, num_lookup_tokens=5
+    )
+    with pytest.raises(RuntimeError, match="num_lookup_tokens"):
+        gemma4_mtp_pipeline.generate(prompt, config)
+
+
 @pytest.mark.parametrize("requested", [{"top_logprobs": 1}, {"logprob_token_ids": [100, 200]}])
 def test_gemma4_mtp_token_logprobs_rejected(gemma4_mtp_pipeline, gemma4_mtp_model_input, requested):
     _, prompt = gemma4_mtp_model_input

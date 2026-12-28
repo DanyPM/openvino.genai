@@ -393,7 +393,7 @@ GenerationHandle ContinuousBatchingPipeline::ContinuousBatchingImpl::add_request
         // The scheduler runs the validation windows of all sequences of a request in one forward, so a request whose
         // windows exceed the budget would fail every request of the pipeline. A confidence-driven draft proposes at
         // least one candidate.
-        const size_t num_candidates = std::max<size_t>(sampling_params_copy.num_assistant_tokens.value_or(0), 1);
+        const size_t num_candidates = std::max<size_t>(utils::get_max_num_candidates(sampling_params_copy), 1);
         const size_t validation_window = num_candidates + 1;
         const size_t max_num_batched_tokens = m_scheduler->get_config().max_num_batched_tokens;
         OPENVINO_ASSERT(max_num_batched_tokens >= validation_window * sampling_params_copy.num_return_sequences,
@@ -401,7 +401,8 @@ GenerationHandle ContinuousBatchingPipeline::ContinuousBatchingImpl::add_request
                         ") is too small to ever schedule the speculative validation windows of ",
                         sampling_params_copy.num_return_sequences, " sequences of ", validation_window,
                         " tokens each (1 base + ", num_candidates, " candidates) for request ", request_id,
-                        "; increase max_num_batched_tokens to at least (num_assistant_tokens + 1) * num_return_sequences");
+                        "; increase max_num_batched_tokens to at least "
+                        "(max(num_assistant_tokens, num_lookup_tokens) + 1) * num_return_sequences");
     }
 
     std::shared_ptr<SequenceGroup> sequence_group;
@@ -509,7 +510,7 @@ void ContinuousBatchingPipeline::ContinuousBatchingImpl::_reserve_linear_attenti
         return;
     }
 
-    size_t max_num_assistant_tokens = 0;
+    size_t max_num_candidates = 0;
     size_t num_verifying_sequences = 0;
     // Non-verifying sequences also hold one committed row.
     size_t num_live_sequences = 0;
@@ -517,16 +518,16 @@ void ContinuousBatchingPipeline::ContinuousBatchingImpl::_reserve_linear_attenti
         const auto& params = sequence_group->get_sampling_parameters();
         num_live_sequences += sequence_group->num_running_seqs();
         if (params.is_prompt_lookup() || params.is_assisting_generation()) {
-            max_num_assistant_tokens = std::max(max_num_assistant_tokens, params.num_assistant_tokens.value_or(0));
+            max_num_candidates = std::max(max_num_candidates, utils::get_max_num_candidates(params));
             num_verifying_sequences += sequence_group->num_running_seqs();
         }
     }
-    if (max_num_assistant_tokens == 0) {
+    if (max_num_candidates == 0) {
         return;
     }
 
     // Pre-size for committed rows plus every verifier's full scratch window.
-    const size_t window_blocks = 1 + max_num_assistant_tokens;
+    const size_t window_blocks = 1 + max_num_candidates;
     m_scheduler->check_linear_attention_borrow_pool_floor(num_live_sequences, window_blocks);
     const size_t prefix_headroom_rows = m_scheduler->get_config().enable_prefix_caching ? 1 : 0;
     const size_t required_pool_blocks = num_live_sequences + num_verifying_sequences * (window_blocks + prefix_headroom_rows);

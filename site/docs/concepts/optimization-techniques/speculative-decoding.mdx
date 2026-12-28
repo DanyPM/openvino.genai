@@ -445,6 +445,10 @@ Unlike [Prompt Lookup decoding](#prompt-lookup-decoding), which falls back to sh
 `8` is a reasonable starting value: a shorter n-gram matches more often, but replaces draft candidates with less reliable ones.
 The default `0` turns copying off.
 
+A step copies `num_assistant_tokens` tokens by default.
+Set `num_lookup_tokens` to copy another number of tokens, for example more than the draft proposes, since a long match often continues.
+The larger of the two values sizes the target's validation window, which `SchedulerConfig.max_num_batched_tokens` and, for a hybrid-attention target, a `SchedulerConfig.num_linear_attention_blocks` set by hand must allow.
+
 :::warning Runtime limits
 DFlash uses the Continuous Batching backend on CPU and GPU; NPU and the Stateful backend are not supported.
 

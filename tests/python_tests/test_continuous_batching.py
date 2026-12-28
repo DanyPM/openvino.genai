@@ -2033,6 +2033,19 @@ def test_cb_generate_discards_its_requests_when_one_is_rejected(
     assert len(results[0].m_generation_ids[0]) > 0
 
 
+@pytest.mark.parametrize("backend", ["prompt_lookup", "speculative_decoding"])
+def test_cb_rejects_num_lookup_tokens_without_dflash(model_facebook_opt_125m: OVConvertedModelSchema, backend: str):
+    models_path = model_facebook_opt_125m.models_path
+    properties = {"prompt_lookup": True} if backend == "prompt_lookup" else {"draft_model": draft_model(models_path)}
+    pipe = ContinuousBatchingPipeline(models_path, SchedulerConfig(), "CPU", properties=properties)
+    config = GenerationConfig(max_new_tokens=5)
+    config.num_assistant_tokens = 3
+    config.max_ngram_size = 3
+    config.num_lookup_tokens = 5
+    with pytest.raises(RuntimeError, match="num_lookup_tokens"):
+        pipe.add_request(0, "test prompt", generation_config=config)
+
+
 def test_cb_perf_metrics_available_after_concurrent_read(model_facebook_opt_125m: OVConvertedModelSchema):
     """Metrics must be committed before the final token push so the reader never hits the assertion."""
     models_path = model_facebook_opt_125m.models_path

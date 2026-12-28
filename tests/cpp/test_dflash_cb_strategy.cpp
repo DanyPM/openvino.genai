@@ -1019,11 +1019,14 @@ class DFlashContextCopyTest : public DFlashCBPipelineTest {
 protected:
     // Prompt 0..7, after which the target generated 2 and 3. Both follow each other in the prompt, before 4, 5 and 6.
     // The target exported the row of 2, at position 8.
-    ov::genai::SequenceGroup::Ptr start_with_copy(DraftInstance& draft) {
+    ov::genai::SequenceGroup::Ptr start_with_copy(DraftInstance& draft,
+                                                  size_t num_lookup_tokens = 0,
+                                                  size_t max_new_tokens = 1000) {
         auto config = ov::genai::utils::get_greedy_config();
         config.num_assistant_tokens = 3;
         config.max_ngram_size = 2;
-        config.max_new_tokens = 1000;
+        config.num_lookup_tokens = num_lookup_tokens;
+        config.max_new_tokens = max_new_tokens;
         auto group = draft.add(0, {0, 1, 2, 3, 4, 5, 6, 7}, config);
         draft.update_request(0, target_step({2}, 8, make_hidden_rows(8, 0.0f)), true);
         draft.finish_window(group, {});
@@ -1047,6 +1050,17 @@ TEST_F(DFlashContextCopyTest, CopiedTokensReplaceTheWindow) {
     // the draft KV holds the prompt, and the row of 2 waits for the next window
     ASSERT_EQ(group->get_num_processed_tokens(), 8);
     ASSERT_EQ(kept_rows(group).get_shape()[0], 1);
+}
+
+TEST_F(DFlashContextCopyTest, LookupLengthDiffersFromTheBlock) {
+    DraftInstance longer;
+    ASSERT_EQ(generated(start_with_copy(longer, /*num_lookup_tokens=*/4)), (std::vector<int64_t>{2, 3, 4, 5, 6, 7}));
+    DraftInstance shorter;
+    ASSERT_EQ(generated(start_with_copy(shorter, /*num_lookup_tokens=*/1)), (std::vector<int64_t>{2, 3, 4}));
+    // the target generates the last of the 5 tokens
+    DraftInstance limited;
+    ASSERT_EQ(generated(start_with_copy(limited, /*num_lookup_tokens=*/4, /*max_new_tokens=*/5)),
+              (std::vector<int64_t>{2, 3, 4, 5}));
 }
 
 TEST_F(DFlashContextCopyTest, ConsecutiveCopiesKeepTheRowsInOrder) {

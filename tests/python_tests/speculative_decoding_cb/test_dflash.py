@@ -157,6 +157,7 @@ def test_context_copy_matches_target(model_pair, enable_prefix_caching):
     config = _greedy_config()
     reference = _target_pipeline(model_pair, scheduler_config).generate(PROMPTS_4, [config] * len(PROMPTS_4))
     config.max_ngram_size = 1
+    config.num_lookup_tokens = 5
     results = _cb_pipeline(model_pair, scheduler_config).generate(PROMPTS_4, [config] * len(PROMPTS_4))
 
     assert [result.m_generation_ids for result in results] == [result.m_generation_ids for result in reference]

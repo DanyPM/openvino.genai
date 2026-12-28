@@ -548,10 +548,15 @@ ContinuousBatchingPipeline::ContinuousBatchingForSpeculativeDecodingImpl::update
     TokenIds copied;
     if (window.block_rows > 0 && window.committed_rows >= request->get_prompt_len() &&
         window.context_rows <= MAX_KEPT_DFLASH_ROWS) {
+        const GenerationConfig& sampling_params = request->get_sampling_parameters();
+        const size_t num_lookup_tokens =
+            sampling_params.num_lookup_tokens > 0 ? sampling_params.num_lookup_tokens : window.candidate_rows;
+        // The target generates one more token after the last candidate it validates.
+        const size_t max_num_copied = request->get_max_new_tokens() - sequence->get_generated_len() - 1;
         copied = detail::copy_tokens_after_ngram(request->get_prompt_ids(),
                                                  sequence->get_generated_ids(),
-                                                 request->get_sampling_parameters().max_ngram_size,
-                                                 window.candidate_rows);
+                                                 sampling_params.max_ngram_size,
+                                                 std::min(num_lookup_tokens, max_num_copied));
     }
     if (num_kept_rows > 0 || !copied.empty()) {
         context = join_rows(kept_rows, context);

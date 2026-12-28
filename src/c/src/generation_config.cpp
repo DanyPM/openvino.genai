@@ -369,6 +369,17 @@ ov_status_e ov_genai_generation_config_set_max_ngram_size(ov_genai_generation_co
     }
     return ov_status_e::OK;
 }
+ov_status_e ov_genai_generation_config_set_num_lookup_tokens(ov_genai_generation_config* config, const size_t value) {
+    if (!config || !(config->object)) {
+        return ov_status_e::INVALID_C_PARAM;
+    }
+    try {
+        config->object->num_lookup_tokens = value;
+    } catch (...) {
+        return ov_status_e::UNKNOW_EXCEPTION;
+    }
+    return ov_status_e::OK;
+}
 
 ov_status_e ov_genai_generation_config_set_eos_token_id(ov_genai_generation_config* config, const int64_t id) {
     if (!config || !(config->object)) {

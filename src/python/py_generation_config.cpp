@@ -511,6 +511,7 @@ void init_generation_config(py::module_& m) {
         .def_readwrite("assistant_confidence_threshold", &GenerationConfig::assistant_confidence_threshold)
         .def_readwrite("num_assistant_tokens", &GenerationConfig::num_assistant_tokens)
         .def_readwrite("max_ngram_size", &GenerationConfig::max_ngram_size)
+        .def_readwrite("num_lookup_tokens", &GenerationConfig::num_lookup_tokens, "Number of tokens that replace the candidates of a DFlash draft model after a max_ngram_size match. 0 means num_assistant_tokens")
         .def_readwrite("branching_factor", &GenerationConfig::branching_factor, "Number of branches (top-k) at each level of the candidate tree")
         .def_readwrite("tree_depth", &GenerationConfig::tree_depth, "Lookahead depth of the candidate tree")
         .def_readwrite("include_stop_str_in_output", &GenerationConfig::include_stop_str_in_output)

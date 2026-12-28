@@ -1363,6 +1363,10 @@ ov::Tensor make_tensor_slice(const ov::Tensor& tensor, size_t dim, size_t start_
     return ov::Tensor(tensor, start_shape, end_shape);
 }
 
+size_t get_max_num_candidates(const ov::genai::GenerationConfig& config) {
+    return std::max(config.num_assistant_tokens.value_or(0), config.num_lookup_tokens);
+}
+
 ov::genai::GenerationConfig get_beam_search_config() {
     ov::genai::GenerationConfig beam_search_config;
     beam_search_config.num_beams = 4;

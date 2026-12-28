@@ -665,6 +665,9 @@ struct OPENVINO_GENAI_EXPORTS ReasoningConfig {
  * @param max_ngram_size is maximum ngram to use when looking for matches in the prompt.
  *        With a DFlash draft model, when the last `max_ngram_size` tokens occur earlier in the prompt or in the generated tokens, the tokens
  *        that follow that occurrence replace the candidates of the draft model. 0 means the draft model proposes all candidates.
+ * @param num_lookup_tokens the number of tokens that replace the candidates of a DFlash draft model after a `max_ngram_size` match.
+ *        0 means `num_assistant_tokens`. Must not exceed 100 and requires `max_ngram_size` > 0. Must be 0 for prompt lookup decoding,
+ *        which always copies `num_assistant_tokens` tokens, and for other draft models.
  *
  * Tree search parameters:
  * @param branching_factor number of top-k candidates selected per tree node and kept globally per tree layer.
@@ -749,6 +752,7 @@ public:
     float assistant_confidence_threshold = 0.f;
     std::optional<size_t> num_assistant_tokens = std::nullopt;
     size_t max_ngram_size = 0;
+    size_t num_lookup_tokens = 0;
 
     // Tree search parameters
     size_t branching_factor = 1;
@@ -846,6 +850,7 @@ extern OPENVINO_GENAI_EXPORTS ov::Property<size_t> rng_seed;
 static constexpr ov::Property<float> assistant_confidence_threshold{"assistant_confidence_threshold"};
 static constexpr ov::Property<size_t> num_assistant_tokens{"num_assistant_tokens"};
 static constexpr ov::Property<size_t> max_ngram_size{"max_ngram_size"};
+static constexpr ov::Property<size_t> num_lookup_tokens{"num_lookup_tokens"};
 
 static constexpr ov::Property<size_t> branching_factor{"branching_factor"};
 static constexpr ov::Property<size_t> tree_depth{"tree_depth"};

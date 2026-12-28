@@ -329,6 +329,15 @@ OPENVINO_GENAI_C_EXPORTS ov_status_e ov_genai_generation_config_set_max_ngram_si
                                                                                    const size_t value);
 
 /**
+ * @brief Set the number of tokens that replace the candidates of a DFlash draft model after a max_ngram_size match.
+ * @param handle A pointer to the ov_genai_generation_config instance.
+ * @param value The number of tokens. 0 means num_assistant_tokens.
+ * @return ov_status_e A status code, return OK(0) if successful.
+ */
+OPENVINO_GENAI_C_EXPORTS ov_status_e
+ov_genai_generation_config_set_num_lookup_tokens(ov_genai_generation_config* config, const size_t value);
+
+/**
  * @brief Set the token_id of <eos> (end of sentence)
  * @param handle A pointer to the ov_genai_generation_config instance.
  * @param id The eos token id.

@@ -435,7 +435,7 @@ public:
     /// @brief Validates that a stated pool ceiling can hold all committed rows and one scratch window.
     /// @param num_live_sequences All live sequences, including non-verifying ones. Do not clamp this
     ///        to max_num_seqs; dynamic_split_fuse does not enforce that limit.
-    /// @param window_rows Rows one verification window borrows, 1 + num_assistant_tokens.
+    /// @param window_rows Rows one verification window borrows, 1 + the largest number of candidates of a request.
     void check_linear_attention_borrow_pool_floor(size_t num_live_sequences, size_t window_rows) {
         if (!m_cache_orchestrator->has_linear_attention_cache()) {
             return;
@@ -453,14 +453,14 @@ public:
         OPENVINO_ASSERT(ceiling_rows >= required_rows,
                         "The borrowed speculative linear-attention window needs ", num_live_sequences,
                         " committed recurrent-state rows (one per concurrently live sequence) plus ", window_rows,
-                        " borrowed scratch rows (1 + num_assistant_tokens) plus ", prefix_headroom_rows,
+                        " borrowed scratch rows (1 + max(num_assistant_tokens, num_lookup_tokens)) plus ", prefix_headroom_rows,
                         " prefix continuation headroom rows coexisting in the shared pool, i.e. ",
                         required_rows, " rows, but num_linear_attention_blocks caps the whole pool at ",
                         ceiling_rows, " rows, so admission alone would fill it and every verification window "
                         "would be deferred forever and its request dropped out of memory; raise "
                         "num_linear_attention_blocks to at least ", required_rows,
                         ", or submit at most ", ceiling_rows > window_rows ? ceiling_rows - window_rows : 0,
-                        " concurrent requests, or lower num_assistant_tokens to at most ",
+                        " concurrent requests, or lower num_assistant_tokens and num_lookup_tokens to at most ",
                         ceiling_rows > num_live_sequences + 1 ? ceiling_rows - num_live_sequences - 1 : 0, ".");
     }
 
@@ -640,7 +640,8 @@ private:
                         ") is too small to ever schedule the speculative validation windows of ", num_running_seqs,
                         " running sequences of ", validation_window, " tokens each (1 base + ", num_candidates,
                         " candidates) for sequence group ", sequence_group->get_request_id(),
-                        "; increase max_num_batched_tokens to at least (num_assistant_tokens + 1) * num_return_sequences");
+                        "; increase max_num_batched_tokens to at least "
+                        "(max(num_assistant_tokens, num_lookup_tokens) + 1) * num_return_sequences");
         OPENVINO_ASSERT(num_available_tokens >= validation_window,
                         "Sequence group ", sequence_group->get_request_id(), " has ", num_available_tokens,
                         " tokens to schedule, fewer than its validation window of ", validation_window);

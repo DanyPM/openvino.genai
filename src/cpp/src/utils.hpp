@@ -71,6 +71,13 @@ inline void assert_request_was_scheduled(GenerationStatus status, uint64_t reque
                     "cache_interval_multiplier to lower per-token cache usage.");
 }
 
+// For speculative decoding with a draft model that never proposes tokens copied from the context.
+inline void assert_no_lookup_tokens(const GenerationConfig& config) {
+    OPENVINO_ASSERT(config.num_lookup_tokens == 0,
+                    "'num_lookup_tokens' is supported by DFlash speculative decoding only and must be 0, got ",
+                    config.num_lookup_tokens);
+}
+
 inline bool requests_token_logprobs(const GenerationConfig& config) {
     return config.top_logprobs > 0 || !config.logprob_token_ids.empty();
 }
@@ -520,6 +527,12 @@ std::pair<ov::Coordinate, ov::Coordinate> make_roi(const std::vector<size_t>& sh
  * Create a sub-tensor (ROI view) by slicing along a single dimension.
  */
 ov::Tensor make_tensor_slice(const ov::Tensor& tensor, size_t dim, size_t start_pos, size_t end_pos);
+
+/**
+ * @return The most candidates one validation window of a request with a static candidate count holds: those of the draft
+ * or of prompt lookup, or those copied in their place.
+ */
+size_t get_max_num_candidates(const ov::genai::GenerationConfig& config);
 
 ov::genai::GenerationConfig get_beam_search_config();
 ov::genai::GenerationConfig get_greedy_config();

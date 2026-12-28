@@ -112,6 +112,7 @@ GenerationConfig::GenerationConfig(const std::filesystem::path& json_path) {
         }
     }
     read_json_param(data, "max_ngram_size", max_ngram_size);
+    read_json_param(data, "num_lookup_tokens", num_lookup_tokens);
 
     // tree search
     read_json_param(data, "branching_factor", branching_factor);
@@ -180,6 +181,7 @@ void GenerationConfig::update_generation_config(const ov::AnyMap& properties) {
     read_anymap_param(properties, "assistant_confidence_threshold", assistant_confidence_threshold);
     read_anymap_param(properties, "num_assistant_tokens", num_assistant_tokens);
     read_anymap_param(properties, "max_ngram_size", max_ngram_size);
+    read_anymap_param(properties, "num_lookup_tokens", num_lookup_tokens);
 
     // Structured output
     read_anymap_param(properties, "structured_output_config", structured_output_config);
@@ -443,6 +445,11 @@ void GenerationConfig::validate() const {
     if (!num_assistant_tokens.has_value() || num_assistant_tokens.value() == 0) {
         OPENVINO_ASSERT(max_ngram_size == 0, "'max_ngram_size' should be set to default value 0 when prompt lookup is disabled");
     }
+
+    OPENVINO_ASSERT(num_lookup_tokens <= 100,
+                    "'num_lookup_tokens' must be less than or equal to 100, but got ", num_lookup_tokens);
+    OPENVINO_ASSERT(num_lookup_tokens == 0 || max_ngram_size > 0,
+                    "'num_lookup_tokens' (", num_lookup_tokens, ") requires 'max_ngram_size' > 0, but got 0");
 
     if(is_structured_output_generation()) {
         (*structured_output_config).validate();

@@ -313,6 +313,11 @@ export type AssistingGenerationConfig = {
    * @type Uses `number` whenever possible; if an integer value is too large for `number`, `bigint` is returned.
    * Maximum value is `2^32 - 1` on 32-bit systems and `2^64 - 1` on 64-bit systems. */
   max_ngram_size?: Uint;
+  /** the number of tokens that replace the candidates of a DFlash draft model after a `max_ngram_size` match. `0` means `num_assistant_tokens`.
+   *
+   * @type Uses `number` whenever possible; if an integer value is too large for `number`, `bigint` is returned.
+   * Maximum value is `2^32 - 1` on 32-bit systems and `2^64 - 1` on 64-bit systems. */
+  num_lookup_tokens?: Uint;
   /** whether to apply chat_template for non-chat scenarios */
   apply_chat_template?: boolean;
 };

@@ -171,6 +171,7 @@ ContinuousBatchingPipeline::SpeculativeDecodingImpl::add_request(uint64_t reques
                                                                  const ov::genai::GenerationConfig& sampling_params,
                                                                  std::optional<ov::Tensor> prompt_ids,
                                                                  std::optional<std::unordered_map<std::string, ov::Tensor>> lm_extra_inputs) {
+    utils::assert_no_lookup_tokens(sampling_params);
     std::lock_guard<std::mutex> lock(m_draft_generations_mutex);
     const auto draft_sampling_params = make_draft_sampling_params(sampling_params);
     try {
@@ -192,6 +193,7 @@ GenerationHandle
 ContinuousBatchingPipeline::SpeculativeDecodingImpl::add_request(uint64_t request_id,
                                                                  const std::string& prompt,
                                                                  const ov::genai::GenerationConfig& sampling_params) {
+    utils::assert_no_lookup_tokens(sampling_params);
     std::lock_guard<std::mutex> lock(m_draft_generations_mutex);
     const auto draft_sampling_params = make_draft_sampling_params(sampling_params);
     try {

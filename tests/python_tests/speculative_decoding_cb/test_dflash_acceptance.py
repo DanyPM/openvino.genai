@@ -177,15 +177,19 @@ def test_requests_drafted_together_accept_every_candidate(dflash_models, target_
     _assert_every_candidate_accepted(results)
 
 
-def _copying_config():
+def _copying_config(num_lookup_tokens=0):
     config = _block_config()
     config.max_ngram_size = 4
+    config.num_lookup_tokens = num_lookup_tokens
     return config
 
 
+@pytest.mark.parametrize("num_lookup_tokens", [0, 2, 9])
 @pytest.mark.parametrize("dynamic_split_fuse", [True, False])
 @pytest.mark.parametrize("draft", DRAFTS)
-def test_copied_candidates_replace_draft_steps(dflash_models, target_outputs, draft, dynamic_split_fuse):
+def test_copied_candidates_replace_draft_steps(
+    dflash_models, target_outputs, draft, dynamic_split_fuse, num_lookup_tokens
+):
     # Every output repeats token 0, so its last 4 tokens have an earlier occurrence from the fifth token on.
     pair = _pair(dflash_models, draft)
     pipe = _block_pipeline(pair, _block_scheduler_config(dynamic_split_fuse=dynamic_split_fuse))
@@ -194,7 +198,7 @@ def test_copied_candidates_replace_draft_steps(dflash_models, target_outputs, dr
         return len(results[0].extended_perf_metrics.draft_step_metrics.raw_metrics.m_durations)
 
     _, drafted_results = _generate(pipe, _block_prompts(pair), _block_config())
-    outputs, results = _generate(pipe, _block_prompts(pair), _copying_config())
+    outputs, results = _generate(pipe, _block_prompts(pair), _copying_config(num_lookup_tokens))
     assert outputs == target_outputs
     _assert_every_candidate_accepted(results)
     assert 0 < num_draft_steps(results) < num_draft_steps(drafted_results)
@@ -207,6 +211,14 @@ def test_copied_candidates_with_deferred_and_preempted_requests(dflash_models, t
     outputs, results = _generate(pipe, _block_prompts(pair), _copying_config())
     assert outputs == target_outputs
     _assert_every_candidate_accepted(results)
+
+
+def test_lookup_window_must_fit_the_batch(dflash_models):
+    # The draft's window of 5 rows fits and the copied one of 10 rows does not.
+    pair = _pair(dflash_models, "dflash")
+    pipe = _block_pipeline(pair, _block_scheduler_config(max_num_batched_tokens=9))
+    with pytest.raises(RuntimeError, match="max_num_batched_tokens"):
+        _generate(pipe, _block_prompts(pair)[:1], _copying_config(num_lookup_tokens=9))
 
 
 @pytest.mark.parametrize("max_num_batched_tokens", [5, 7, 16])

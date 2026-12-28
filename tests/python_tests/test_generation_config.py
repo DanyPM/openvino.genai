@@ -73,6 +73,7 @@ configs = [
     dict(max_new_tokens=1, num_assistant_tokens=100, max_ngram_size=2),
     dict(max_new_tokens=1, num_assistant_tokens=100, branching_factor=2, tree_depth=1),
     dict(max_new_tokens=1, num_assistant_tokens=2, max_ngram_size=2), # prompt lookup
+    dict(max_new_tokens=1, num_assistant_tokens=2, max_ngram_size=4, num_lookup_tokens=100),
     dict(max_new_tokens=1, apply_chat_template=True),
     dict(max_new_tokens=1, apply_chat_template=False),
     # omni
@@ -162,6 +163,10 @@ invalid_configs = [
     dict(
         max_new_tokens=1, max_ngram_size=1
     ),  # 'max_ngram_size' is for prompt lookup, but assistant generation is turned off ('num_assistant_tokens' is 0)
+    dict(max_new_tokens=1, num_assistant_tokens=2, num_lookup_tokens=5),  # 'num_lookup_tokens' needs 'max_ngram_size'
+    dict(
+        max_new_tokens=1, num_assistant_tokens=2, max_ngram_size=4, num_lookup_tokens=101
+    ),  # 'num_lookup_tokens' must not exceed 100
     # reasoning budget
     dict(
         max_new_tokens=10, reasoning_config=ReasoningConfig(budget=5, end_token_id=-1)

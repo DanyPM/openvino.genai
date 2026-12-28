@@ -2365,6 +2365,14 @@ class GenerationConfig:
     def num_beams(self, arg0: typing.SupportsInt) -> None:
         ...
     @property
+    def num_lookup_tokens(self) -> int:
+        """
+        Number of tokens that replace the candidates of a DFlash draft model after a max_ngram_size match. 0 means num_assistant_tokens
+        """
+    @num_lookup_tokens.setter
+    def num_lookup_tokens(self, arg0: typing.SupportsInt) -> None:
+        ...
+    @property
     def num_return_sequences(self) -> int:
         ...
     @num_return_sequences.setter

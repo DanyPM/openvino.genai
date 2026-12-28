@@ -27,6 +27,7 @@ void validate_mtp_generation_config(const GenerationConfig& config) {
                     "num_return_sequences must be 1.");
     OPENVINO_ASSERT(config.num_assistant_tokens > 0,
                     "MTP speculative decoding requires num_assistant_tokens > 0.");
+    utils::assert_no_lookup_tokens(config);
 }
 
 // Align hidden[t] with embed(token[t+1]).

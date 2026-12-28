@@ -1613,6 +1613,7 @@ Napi::Value cpp_to_js<ov::genai::GenerationConfig, Napi::Value>(const Napi::Env&
         obj.Set("num_assistant_tokens", env.Undefined());
     }
     obj.Set("max_ngram_size", cpp_to_js<size_t, Napi::Value>(env, config.max_ngram_size));
+    obj.Set("num_lookup_tokens", cpp_to_js<size_t, Napi::Value>(env, config.num_lookup_tokens));
 
     // Structured output parameters
     if (config.structured_output_config.has_value()) {
