@@ -663,6 +663,8 @@ struct OPENVINO_GENAI_EXPORTS ReasoningConfig {
  *        NOTE: ContinuousBatching backend for Speculative Decode uses `num_assistant_tokens` as is. Stateful backend for Speculative Decode uses `num_assistant_tokens`'s
  *        copy as initial value and adjusts it based on recent number of accepted tokens. If `num_assistant_tokens` is not set, it defaults to `5` for both backends.
  * @param max_ngram_size is maximum ngram to use when looking for matches in the prompt.
+ *        With a DFlash draft model, when the last `max_ngram_size` tokens occur earlier in the prompt or in the generated tokens, the tokens
+ *        that follow that occurrence replace the candidates of the draft model. 0 means the draft model proposes all candidates.
  *
  * Tree search parameters:
  * @param branching_factor number of top-k candidates selected per tree node and kept globally per tree layer.

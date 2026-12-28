@@ -19,8 +19,8 @@ struct CandidateVerdict {
     bool accepted = false;
 };
 
-// Greedy decoding and prompt lookup: the candidate is accepted if it is the token the main model sampled at its
-// position. For prompt lookup, whose q(.) is one-hot on the candidate, this is the speculative sampling test.
+// Greedy decoding and candidates copied after an n-gram match: the candidate is accepted if it is the token the main
+// model sampled at its position. For a copied candidate, whose q(.) is one-hot, this is the speculative sampling test.
 inline CandidateVerdict match_candidate(int64_t candidate, const Token& sampled_token) {
     return {sampled_token, sampled_token.m_index == candidate};
 }

@@ -1440,9 +1440,11 @@ void Sampler::_validate_candidates(SequenceGroup::Ptr sequence_group,
     AssistingPipelineInfo& assisting_pipeline_info = sg_sampling_info.get_assisting_pipeline_info();
     LogitProcessor& logit_processor = ctx.logit_processor;
     const size_t num_candidates = sequence_group->get_num_tokens_to_validate();
-    // Sampled draft candidates are verified by speculative sampling against their recorded proposals; greedy and
-    // prompt lookup candidates are verified by exact match.
-    const bool is_speculative_sampling = sampling_params.do_sample && !sampling_params.is_prompt_lookup();
+    // Sampled draft candidates are verified by speculative sampling against their recorded proposals; greedy candidates
+    // and those copied after an n-gram match, which have no proposal, are verified by exact match.
+    const auto is_speculative_sampling = [&](const DraftProposal& proposal) {
+        return sampling_params.do_sample && (!sampling_params.is_prompt_lookup() || !proposal.empty());
+    };
     const auto sample_token = [&](const Logits& logits) {
         return sampling_params.is_greedy_decoding() ? _greedy_sample(logits, sampling_params.logprobs)
                                                     : SamplingDistribution(logits).sample(ctx.rng_engine);
@@ -1495,12 +1497,10 @@ void Sampler::_validate_candidates(SequenceGroup::Ptr sequence_group,
 
             const size_t candidate_index = generated_and_verified_len;
             const int64_t candidate = running_sequence->get_generated_ids()[candidate_index];
+            const DraftProposal& proposal = running_sequence->get_draft_proposal(candidate_index);
             const detail::CandidateVerdict verdict =
-                is_speculative_sampling
-                    ? detail::verify_draft_token(logit_vector,
-                                                 candidate,
-                                                 running_sequence->get_draft_proposal(candidate_index),
-                                                 ctx.rng_engine)
+                is_speculative_sampling(proposal)
+                    ? detail::verify_draft_token(logit_vector, candidate, proposal, ctx.rng_engine)
                     : detail::match_candidate(candidate, sample_token(logit_vector));
             if (!verdict.accepted) {
                 // The token is drawn for the rejected position, so it replaces the rejected candidate and every

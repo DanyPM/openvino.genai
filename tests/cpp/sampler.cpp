@@ -1193,6 +1193,53 @@ TEST(SamplerValidationMode, reports_the_accepted_candidates_of_a_validation_wind
     EXPECT_EQ(window->second.num_accepted, 2u);
 }
 
+// With max_ngram_size a window holds either candidates copied from the context, which have no proposal, or sampled draft
+// candidates with theirs. Token 1 has probability 0.5: a copied 1 is accepted when the main model draws it, and a 1
+// drafted with probability 0.4 is always accepted.
+TEST(SamplerValidationMode, copied_candidates_follow_the_target_distribution) {
+    const std::vector<float> probabilities{0.05f, 0.5f, 0.3f, 0.1f, 0.05f};
+    std::vector<float> logits;
+    for (size_t row = 0; row < 2; ++row) {
+        for (const float probability : probabilities) {
+            logits.push_back(std::log(probability));
+        }
+    }
+    ov::genai::GenerationConfig config;
+    config.do_sample = true;
+    config.max_new_tokens = 30;
+    config.num_assistant_tokens = 1;
+    config.max_ngram_size = 2;
+
+    constexpr size_t num_draws = 4000;
+    for (const bool is_copied : {true, false}) {
+        SCOPED_TRACE(is_copied);
+        std::vector<size_t> counts(probabilities.size(), 0);
+        size_t num_accepted = 0;
+        for (size_t draw = 0; draw < num_draws; ++draw) {
+            config.rng_seed = draw;
+            auto group = make_validation_group(config, {1});
+            auto sequence = group->get_sequences().front();
+            if (!is_copied) {
+                sequence->set_draft_proposal(1, DraftProposal{{1, 2}, {0.4f, 0.6f}});
+            }
+            Sampler sampler;
+            std::vector<float> window_logits = logits;
+            const SamplerOutput output =
+                sampler.sample({group}, ov::Tensor(ov::element::f32, ov::Shape{2, 1, 5}, window_logits.data()), true);
+            ++counts.at(sequence->get_generated_ids().at(1));
+            num_accepted += output.validated_windows.at(group->get_request_id()).num_accepted;
+        }
+        if (is_copied) {
+            EXPECT_EQ(num_accepted, counts[1]);
+            for (size_t token = 0; token < probabilities.size(); ++token) {
+                EXPECT_NEAR(static_cast<float>(counts[token]) / num_draws, probabilities[token], 0.04f) << token;
+            }
+        } else {
+            EXPECT_EQ(num_accepted, num_draws);
+        }
+    }
+}
+
 // Accepted candidates report the main model's log-probabilities, and the sequence score must follow them.
 TEST(SamplerValidationMode, accepted_candidates_update_sequence_score) {
     auto config = ov::genai::utils::get_greedy_config();

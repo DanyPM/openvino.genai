@@ -31,8 +31,10 @@ from test_speculative_decoding import (
     QWEN35_DFLASH,
     SCORE_SKIP,
     VLM_TARGET_PAIRS,
+    _cb_pipeline,
     _greedy_config,
     _target_ids,
+    _target_pipeline,
     _vlm_pipeline,
     model_pair,  # noqa: F401
 )
@@ -144,6 +146,34 @@ def test_vlm_sampling_on_linear_attention_target_reuses_prefix(model_pair, cat_t
     assert cold.perf_metrics.get_num_prefix_cache_hit_tokens() == 0
     assert warm.perf_metrics.get_num_prefix_cache_hit_tokens() > 0
     assert warm.texts == cold.texts == reference.texts
+
+
+@pytest.mark.parametrize("enable_prefix_caching", [True, False])
+@pytest.mark.parametrize("model_pair", [QWEN3_DFLASH, QWEN35_DFLASH], indirect=True)
+def test_context_copy_matches_target(model_pair, enable_prefix_caching):
+    # A single token often occurs earlier, so steps mix copied and drafted candidates.
+    scheduler_config = SchedulerConfig()
+    scheduler_config.enable_prefix_caching = enable_prefix_caching
+    config = _greedy_config()
+    reference = _target_pipeline(model_pair, scheduler_config).generate(PROMPTS_4, [config] * len(PROMPTS_4))
+    config.max_ngram_size = 1
+    results = _cb_pipeline(model_pair, scheduler_config).generate(PROMPTS_4, [config] * len(PROMPTS_4))
+
+    assert [result.m_generation_ids for result in results] == [result.m_generation_ids for result in reference]
+    assert results[0].extended_perf_metrics.get_num_draft_tokens() > 0
+
+
+@pytest.mark.parametrize("model_pair", [QWEN3_DFLASH], indirect=True)
+def test_context_copy_samples_reproducibly(model_pair):
+    config = _greedy_config()
+    config.do_sample = True
+    config.rng_seed = 5
+    config.max_ngram_size = 1
+
+    def generate():
+        return _cb_pipeline(model_pair).generate(PROMPTS_4[:1], [config])[0].m_generation_ids
+
+    assert generate() == generate()
 
 
 @pytest.mark.parametrize("model_pair", [QWEN3_DFLASH], indirect=True)

@@ -200,7 +200,6 @@ void ContinuousBatchingPipeline::DFlashDecodingImpl::validate_request_config(con
                     "DFlash does not support adapters until target and draft adapter parity is validated.");
     OPENVINO_ASSERT(config.assistant_confidence_threshold == 0.f,
                     "DFlash supports num_assistant_tokens only; assistant_confidence_threshold must be 0.f.");
-    OPENVINO_ASSERT(config.max_ngram_size == 0, "DFlash does not support prompt lookup decoding; max_ngram_size must be 0.");
     OPENVINO_ASSERT(!config.return_omni_outputs, "DFlash does not support Omni intermediate outputs.");
 }
 

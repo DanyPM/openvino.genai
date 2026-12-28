@@ -11,6 +11,31 @@
 #include "sequence_group.hpp"
 
 namespace ov::genai {
+namespace {
+
+// Hidden-state rows a DFlash draft request keeps while its candidates are copied. The draft runs once there are more,
+// which bounds the memory of the rows and the cost of joining them.
+constexpr size_t MAX_KEPT_DFLASH_ROWS = 256;
+
+// Copies the rows of both tensors, either of which can be absent, into a new tensor.
+ov::Tensor join_rows(const ov::Tensor& first, const ov::Tensor& second) {
+    const size_t first_rows = first ? first.get_shape()[0] : 0;
+    const size_t second_rows = second ? second.get_shape()[0] : 0;
+    const ov::Tensor& reference = first ? first : second;
+    ov::Shape shape = reference.get_shape();
+    shape[0] = first_rows + second_rows;
+    ov::Tensor joined(reference.get_element_type(), shape);
+    if (first_rows > 0) {
+        first.copy_to(utils::make_tensor_slice(joined, 0, 0, first_rows));
+    }
+    if (second_rows > 0) {
+        second.copy_to(utils::make_tensor_slice(joined, 0, first_rows, first_rows + second_rows));
+    }
+    return joined;
+}
+
+}  // namespace
+
 ContinuousBatchingPipeline::ContinuousBatchingForSpeculativeDecodingImpl::ContinuousBatchingForSpeculativeDecodingImpl(
     const std::shared_ptr<ov::Model>& model,
     const Tokenizer& tokenizer,
@@ -228,6 +253,36 @@ size_t detail::count_target_rows_up_to_processed_length(const GeneratedSequence&
     const size_t first_position = target.hidden_states_first_position;
     return target.num_processed_tokens > first_position ? std::min(target.num_processed_tokens - first_position, rows)
                                                         : 0;
+}
+
+TokenIds detail::copy_tokens_after_ngram(const TokenIds& prompt_ids,
+                                         const TokenIds& generated_ids,
+                                         size_t ngram_size,
+                                         size_t num_tokens) {
+    const size_t num_ids = prompt_ids.size() + generated_ids.size();
+    if (ngram_size == 0 || num_ids <= ngram_size) {
+        return {};
+    }
+    const auto id_at = [&](size_t position) {
+        return position < prompt_ids.size() ? prompt_ids[position] : generated_ids[position - prompt_ids.size()];
+    };
+    // `end` is the position after the occurrence.
+    for (size_t end = num_ids - 1; end >= ngram_size; --end) {
+        size_t num_matched = 0;
+        while (num_matched < ngram_size && id_at(end - 1 - num_matched) == id_at(num_ids - 1 - num_matched)) {
+            ++num_matched;
+        }
+        if (num_matched < ngram_size) {
+            continue;
+        }
+        TokenIds copied;
+        copied.reserve(num_tokens);
+        for (size_t position = end; position < end + num_tokens; ++position) {
+            copied.push_back(position < num_ids ? id_at(position) : copied[position - num_ids]);
+        }
+        return copied;
+    }
+    return {};
 }
 
 // Look up a candidate for the given running sequence.
@@ -457,6 +512,14 @@ ContinuousBatchingPipeline::ContinuousBatchingForSpeculativeDecodingImpl::update
                                                                               m_dflash_candidate_position_offset,
                                                                               m_dflash_block_may_follow_prompt_rows);
     const size_t hidden_rows = detail::count_target_rows_up_to_processed_length(target);
+    // The rows kept while candidates were copied start at the committed rows. If the draft KV was preempted since, the
+    // committed rows moved back and the kept rows do not follow them.
+    const ov::Tensor kept_rows = sequence->get_hidden_state_first_position() == window.committed_rows
+                                     ? sequence->get_hidden_state()
+                                     : ov::Tensor{};
+    const size_t num_kept_rows = kept_rows ? kept_rows.get_shape()[0] : 0;
+    const size_t num_new_rows = window.context_rows > num_kept_rows ? window.context_rows - num_kept_rows : 0;
+    sequence->update_hidden_state(ov::Tensor{});
     // The per-request runner and scheduler inputs are always overwritten, so no earlier request with the
     // same id leaves them behind.
     m_model_runner->set_initial_hidden_state(request_id, ov::Tensor{});
@@ -464,7 +527,7 @@ ContinuousBatchingPipeline::ContinuousBatchingForSpeculativeDecodingImpl::update
         m_scheduler->clear_expected_num_scheduled_tokens(request_id);
     }
     request->set_num_validated_tokens(0);
-    if (hidden_rows < window.context_rows) {
+    if (hidden_rows < num_new_rows) {
         // The rows no longer reach the committed positions because an earlier window did not run, and the
         // draft cannot rebuild them. The draft request stops; the speculative step removes it, and the target
         // continues the request without speculation.
@@ -474,13 +537,40 @@ ContinuousBatchingPipeline::ContinuousBatchingForSpeculativeDecodingImpl::update
         return result;
     }
 
+    // The view is read by the next draft forward, before the next target inference overwrites it.
+    ov::Tensor context;
+    if (num_new_rows > 0) {
+        context = utils::make_tensor_slice(target.hidden_states, 0, hidden_rows - num_new_rows, hidden_rows);
+    }
+
+    // A block runs only when the target has validated every token but the seed, so the copy continues the target's
+    // tokens. The prompt rows are always forwarded: they are too many to keep.
+    TokenIds copied;
+    if (window.block_rows > 0 && window.committed_rows >= request->get_prompt_len() &&
+        window.context_rows <= MAX_KEPT_DFLASH_ROWS) {
+        copied = detail::copy_tokens_after_ngram(request->get_prompt_ids(),
+                                                 sequence->get_generated_ids(),
+                                                 request->get_sampling_parameters().max_ngram_size,
+                                                 window.candidate_rows);
+    }
+    if (num_kept_rows > 0 || !copied.empty()) {
+        context = join_rows(kept_rows, context);
+    }
+    if (!copied.empty() || (num_kept_rows > 0 && window.block_rows == 0)) {
+        // No draft forward: the rows wait for the next block. Without a block, the target has not validated the last
+        // copied tokens yet, or has one token left to generate.
+        sequence->update_hidden_state(context, window.committed_rows);
+        for (const int64_t token : copied) {
+            sequence->append_token(token, 0.0f);
+            logit_processor.register_new_generated_token(token);
+        }
+        request->pause_generation(true);
+        return result;
+    }
+
     // Schedule the window: its target rows, the mask placeholders, and the processed length.
     if (window.context_rows > 0) {
-        auto [roi_begin, roi_end] =
-            utils::make_roi(target.hidden_states.get_shape(), 0, hidden_rows - window.context_rows, hidden_rows);
-        // The view is read by the next draft forward, before the next target inference overwrites it.
-        m_model_runner->set_initial_hidden_state(request_id,
-                                                 ov::Tensor(target.hidden_states, roi_begin, roi_end));
+        m_model_runner->set_initial_hidden_state(request_id, context);
     }
     for (size_t i = 1; i < window.block_rows; ++i) {
         sequence->append_token(m_dflash_mask_token_id, 0.0f);

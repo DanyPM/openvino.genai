@@ -177,6 +177,38 @@ def test_requests_drafted_together_accept_every_candidate(dflash_models, target_
     _assert_every_candidate_accepted(results)
 
 
+def _copying_config():
+    config = _block_config()
+    config.max_ngram_size = 4
+    return config
+
+
+@pytest.mark.parametrize("dynamic_split_fuse", [True, False])
+@pytest.mark.parametrize("draft", DRAFTS)
+def test_copied_candidates_replace_draft_steps(dflash_models, target_outputs, draft, dynamic_split_fuse):
+    # Every output repeats token 0, so its last 4 tokens have an earlier occurrence from the fifth token on.
+    pair = _pair(dflash_models, draft)
+    pipe = _block_pipeline(pair, _block_scheduler_config(dynamic_split_fuse=dynamic_split_fuse))
+
+    def num_draft_steps(results):
+        return len(results[0].extended_perf_metrics.draft_step_metrics.raw_metrics.m_durations)
+
+    _, drafted_results = _generate(pipe, _block_prompts(pair), _block_config())
+    outputs, results = _generate(pipe, _block_prompts(pair), _copying_config())
+    assert outputs == target_outputs
+    _assert_every_candidate_accepted(results)
+    assert 0 < num_draft_steps(results) < num_draft_steps(drafted_results)
+
+
+@pytest.mark.parametrize("scheduler_options", [{"max_num_batched_tokens": 5}, {"num_kv_blocks": 6}])
+def test_copied_candidates_with_deferred_and_preempted_requests(dflash_models, target_outputs, scheduler_options):
+    pair = _pair(dflash_models, "dflash")
+    pipe = _block_pipeline(pair, _block_scheduler_config(**scheduler_options))
+    outputs, results = _generate(pipe, _block_prompts(pair), _copying_config())
+    assert outputs == target_outputs
+    _assert_every_candidate_accepted(results)
+
+
 @pytest.mark.parametrize("max_num_batched_tokens", [5, 7, 16])
 @pytest.mark.parametrize("draft", DRAFTS)
 def test_chunked_prefill_accepts_every_candidate(dflash_models, target_outputs, draft, max_num_batched_tokens):

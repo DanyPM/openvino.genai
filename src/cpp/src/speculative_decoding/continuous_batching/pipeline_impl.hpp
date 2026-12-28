@@ -47,6 +47,14 @@ DFlashDraftWindow make_dflash_draft_window(const SequenceGroup& request,
 // forward ran, so after a rejection the rows of the removed candidates follow them.
 size_t count_target_rows_up_to_processed_length(const GeneratedSequence& target);
 
+// Finds the last earlier occurrence of the final ngram_size tokens of the prompt and the generated tokens, and returns
+// the num_tokens tokens that follow it, or nothing when there is none. An occurrence closer than num_tokens to the end
+// is continued by the returned tokens themselves, so a repeating pattern keeps repeating.
+TokenIds copy_tokens_after_ngram(const TokenIds& prompt_ids,
+                                 const TokenIds& generated_ids,
+                                 size_t ngram_size,
+                                 size_t num_tokens);
+
 }  // namespace detail
 
 class ContinuousBatchingPipeline::ContinuousBatchingForSpeculativeDecodingImpl : public ContinuousBatchingPipeline::ContinuousBatchingImpl {
@@ -224,7 +232,9 @@ protected:
     // Windows planned by the DFlash draft update for the next draft forward, by sequence id.
     std::map<uint64_t, detail::DFlashDraftWindow> m_dflash_draft_windows;
 
-    // The DFlash draft takes the target's tokens and plans one window for the next draft forward.
+    // The DFlash draft takes the target's tokens and plans one window for the next draft forward. With max_ngram_size,
+    // tokens copied from the context can take the place of the block's candidates; the draft then runs no window, and
+    // its sequence keeps the target's hidden-state rows for the next one.
     UpdateRequestResult update_dflash_draft_request(const SequenceGroup::Ptr& request,
                                                     const GeneratedSequences& candidates,
                                                     bool is_update_logit_processor);

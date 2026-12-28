@@ -432,11 +432,24 @@ As the block grows, the accepted tokens per step rise and then plateau, while th
 
 DFlash supports multinomial sampling as well as greedy decoding: the draft samples its candidates, and the target validates them with speculative sampling, as described in the [Overview](#overview).
 
+### Copying Candidates from the Context
+
+When the output repeats parts of the conversation, for example when it rewrites a file, the tokens that follow an earlier occurrence of the last tokens are often the right candidates.
+Set `max_ngram_size` in the request's `GenerationConfig` to use them, together with a non-zero `num_assistant_tokens`:
+
+- When the last `max_ngram_size` tokens occur earlier in the prompt or in the generated text, the tokens after the last such occurrence are the candidates of this step, and the draft does not run.
+- Otherwise the draft proposes the candidates as usual.
+
+The target validates copied candidates too, so they do not change greedy outputs or the sampling distribution.
+Unlike [Prompt Lookup decoding](#prompt-lookup-decoding), which falls back to shorter n-grams, DFlash only looks for `max_ngram_size` tokens, because the draft covers the other cases.
+`8` is a reasonable starting value: a shorter n-gram matches more often, but replaces draft candidates with less reliable ones.
+The default `0` turns copying off.
+
 :::warning Runtime limits
 DFlash uses the Continuous Batching backend on CPU and GPU; NPU and the Stateful backend are not supported.
 
 - Greedy and multinomial sampling, one return sequence per request.
-  Beam search, adapters, prompt lookup, and `assistant_confidence_threshold` are not supported.
+  Beam search, adapters, the `prompt_lookup` pipeline option, and `assistant_confidence_threshold` are not supported.
 - Cache eviction (`SchedulerConfig.use_cache_eviction`) is not supported for the target or the draft.
 - With a VLM target and prefix caching, `ChatHistory` and image `add_request()` requests need `num_assistant_tokens` > 0.
 - For a hybrid-attention target, keep `SchedulerConfig.num_linear_attention_blocks` at `0` so that the pipeline sizes the linear-attention state. A value set by hand that is too small is rejected with the value it needs.

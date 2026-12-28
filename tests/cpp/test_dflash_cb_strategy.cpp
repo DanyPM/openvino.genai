@@ -998,6 +998,133 @@ TEST_F(DFlashCBPipelineTest, RejectedCandidatesLeaveThePenaltyHistory) {
     ASSERT_EQ(generated(group), (std::vector<int64_t>{7, 17, 30, 20, 21, 25}));
 }
 
+TEST(DFlashContextCopy, ReturnsTheTokensAfterTheLastEarlierOccurrence) {
+    using ov::genai::detail::copy_tokens_after_ngram;
+    using Tokens = std::vector<int64_t>;
+
+    EXPECT_EQ(copy_tokens_after_ngram({1, 2, 3, 1, 2, 4, 5}, {1, 2}, 2, 3), (Tokens{4, 5, 1}));
+    // the occurrence and the final n-gram can both span the prompt and the generated tokens
+    EXPECT_EQ(copy_tokens_after_ngram({9, 1}, {2, 7, 1, 2}, 2, 1), (Tokens{7}));
+    EXPECT_EQ(copy_tokens_after_ngram({9, 1, 2, 9, 1}, {2}, 3, 2), (Tokens{9, 1}));
+    // a repeating pattern keeps repeating past the last token
+    EXPECT_EQ(copy_tokens_after_ngram({}, {5, 5, 5}, 2, 4), (Tokens{5, 5, 5, 5}));
+    EXPECT_EQ(copy_tokens_after_ngram({1, 2, 3, 1, 2}, {3}, 2, 4), (Tokens{1, 2, 3, 1}));
+
+    EXPECT_TRUE(copy_tokens_after_ngram({1, 2, 3}, {4, 5}, 2, 3).empty());
+    EXPECT_TRUE(copy_tokens_after_ngram({1}, {1}, 2, 3).empty());
+    EXPECT_TRUE(copy_tokens_after_ngram({1, 1}, {1}, 0, 3).empty());
+}
+
+class DFlashContextCopyTest : public DFlashCBPipelineTest {
+protected:
+    // Prompt 0..7, after which the target generated 2 and 3. Both follow each other in the prompt, before 4, 5 and 6.
+    // The target exported the row of 2, at position 8.
+    ov::genai::SequenceGroup::Ptr start_with_copy(DraftInstance& draft) {
+        auto config = ov::genai::utils::get_greedy_config();
+        config.num_assistant_tokens = 3;
+        config.max_ngram_size = 2;
+        config.max_new_tokens = 1000;
+        auto group = draft.add(0, {0, 1, 2, 3, 4, 5, 6, 7}, config);
+        draft.update_request(0, target_step({2}, 8, make_hidden_rows(8, 0.0f)), true);
+        draft.finish_window(group, {});
+        draft.update_request(0, target_step({2, 3}, 9, make_hidden_rows(1, 50.0f)), true);
+        return group;
+    }
+
+    static ov::Tensor kept_rows(const ov::genai::SequenceGroup::Ptr& group) {
+        return group->get_sequences().front()->get_hidden_state();
+    }
+};
+
+TEST_F(DFlashContextCopyTest, CopiedTokensReplaceTheWindow) {
+    DraftInstance draft;
+    auto group = start_with_copy(draft);
+
+    ASSERT_FALSE(draft.has_window(group));
+    ASSERT_TRUE(group->is_waiting());
+    ASSERT_EQ(generated(group), (std::vector<int64_t>{2, 3, 4, 5, 6}));
+    ASSERT_TRUE(group->get_sequences().front()->get_draft_proposals().empty());
+    // the draft KV holds the prompt, and the row of 2 waits for the next window
+    ASSERT_EQ(group->get_num_processed_tokens(), 8);
+    ASSERT_EQ(kept_rows(group).get_shape()[0], 1);
+}
+
+TEST_F(DFlashContextCopyTest, ConsecutiveCopiesKeepTheRowsInOrder) {
+    DraftInstance draft;
+    auto group = start_with_copy(draft);
+
+    // the target accepted 4, 5 and 6 and generated 7; it exported the rows of [3, 4, 5, 6]
+    draft.update_request(0, target_step({2, 3, 4, 5, 6, 7}, 13, make_hidden_rows(4, 100.0f)), true);
+
+    // 6 and 7 end the prompt, before the generated 2, 3 and 4
+    ASSERT_FALSE(draft.has_window(group));
+    ASSERT_EQ(generated(group), (std::vector<int64_t>{2, 3, 4, 5, 6, 7, 2, 3, 4}));
+    const ov::Tensor rows = kept_rows(group);
+    ASSERT_EQ(rows.get_shape()[0], 5);
+    ASSERT_EQ(rows.data<float>()[0], 50.0f);
+    ASSERT_EQ(rows.data<float>()[HIDDEN_SIZE], 100.0f);
+}
+
+TEST_F(DFlashContextCopyTest, NextWindowForwardsTheKeptRows) {
+    DraftInstance draft;
+    auto group = start_with_copy(draft);
+
+    // the target accepted 4 and corrected 5 to 30, and no earlier 4 is followed by 30
+    auto target = target_step({2, 3, 4, 30}, 11, make_hidden_rows(4, 100.0f));
+    target.at(0).hidden_states_first_position = 9;
+    auto result = draft.update_request(0, target, true);
+
+    ASSERT_EQ(result.removed_tokens_cnt, 2);
+    ASSERT_EQ(result.inserted_tokens_cnt, 1);
+    ASSERT_EQ(generated(group), (std::vector<int64_t>{2, 3, 4, 30, MASK_TOKEN, MASK_TOKEN, MASK_TOKEN}));
+    // the rows of 2, 3 and 4, then the block
+    ASSERT_EQ(draft.window(group).committed_rows, 8);
+    ASSERT_EQ(draft.window(group).context_rows, 3);
+    ASSERT_EQ(group->get_num_available_tokens_for_batching(), 3 + 4);
+    ASSERT_FALSE(kept_rows(group));
+}
+
+TEST_F(DFlashContextCopyTest, DeferredTargetKeepsTheCopy) {
+    DraftInstance draft;
+    auto group = start_with_copy(draft);
+
+    // the target did not run the copied candidates and publishes the rows of its last forward again
+    auto result = draft.update_request(0, target_step({2, 3, 4, 5, 6}, 9, make_hidden_rows(1, 50.0f)), true);
+
+    ASSERT_EQ(result.removed_tokens_cnt, 0);
+    ASSERT_EQ(result.inserted_tokens_cnt, 0);
+    ASSERT_EQ(generated(group), (std::vector<int64_t>{2, 3, 4, 5, 6}));
+    ASSERT_FALSE(draft.has_window(group));
+    ASSERT_TRUE(group->is_waiting());
+    ASSERT_EQ(kept_rows(group).get_shape()[0], 1);
+}
+
+TEST_F(DFlashContextCopyTest, DraftRunsWhenTooManyRowsAreKept) {
+    DraftInstance draft;
+    auto group = start_with_copy(draft);
+
+    // 300 tokens later the final n-gram still has an earlier occurrence
+    std::vector<int64_t> tokens{2, 3};
+    tokens.resize(302, 40);
+    draft.update_request(0, target_step(tokens, 8 + 301, make_hidden_rows(300, 100.0f)), true);
+
+    ASSERT_EQ(draft.window(group).context_rows, 301);
+    ASSERT_EQ(draft.window(group).block_rows, 4);
+    ASSERT_FALSE(kept_rows(group));
+}
+
+TEST_F(DFlashContextCopyTest, PreemptedDraftLeavesTheRequestToTheTarget) {
+    DraftInstance draft;
+    auto group = start_with_copy(draft);
+    // the draft scheduler took KV blocks of the prompt back
+    group->update_processed_tokens_num(4);
+
+    draft.update_request(0, target_step({2, 3, 4, 5, 6, 7}, 13, make_hidden_rows(4, 100.0f)), true);
+
+    ASSERT_FALSE(draft.has_window(group));
+    ASSERT_EQ(group->get_generation_stream()->get_status(), ov::genai::GenerationStatus::STOP);
+}
+
 class DFlashStrategyTest : public testing::Test, public ov::genai::ContinuousBatchingPipeline {
 protected:
     class StrategyInstance : public DFlashDecodingImpl {
@@ -1051,6 +1178,7 @@ TEST_F(DFlashStrategyTest, ValidatesVlmRequests) {
     config.pruning_ratio = 1;
     config.echo = true;
     config.logprobs = 1;
+    config.max_ngram_size = 4;
     EXPECT_NO_THROW(StrategyInstance(ov::genai::ModelInputType::EMBEDDINGS).validate_request_config(config));
 
     config.return_omni_outputs = true;
